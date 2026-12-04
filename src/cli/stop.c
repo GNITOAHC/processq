@@ -5,10 +5,10 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "../../actions/stop/stop.h"
-#include "../../render/colors.h"
-#include "../../render/icons.h"
-#include "./cmd.h"
+#include "actions/stop.h"
+#include "render/colors.h"
+#include "render/icons.h"
+#include "cli/cli.h"
 
 int handle_stop_command (argparse_context_t *ctx) {
     stop_cfg_t *cfg = (stop_cfg_t *)ctx->userdata;

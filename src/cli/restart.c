@@ -9,11 +9,11 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "../../actions/submit/submit.h"
-#include "../../core/state.h"
-#include "../../render/colors.h"
-#include "../../render/icons.h"
-#include "./cmd.h"
+#include "actions/submit.h"
+#include "core/state.h"
+#include "render/colors.h"
+#include "render/icons.h"
+#include "cli/cli.h"
 
 static char *restart_logdir = NULL;
 static int restart_flag     = 0;

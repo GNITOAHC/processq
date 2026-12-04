@@ -7,10 +7,10 @@
 
 #include <argparse.h>
 
-#include "../../actions/submit/submit.h"
-#include "../../render/colors.h"
-#include "../../render/icons.h"
-#include "./cmd.h"
+#include "actions/submit.h"
+#include "render/colors.h"
+#include "render/icons.h"
+#include "cli/cli.h"
 
 int handle_submit_command (argparse_context_t *ctx) {
     submit_cfg_t *cfg = (submit_cfg_t *)ctx->userdata;

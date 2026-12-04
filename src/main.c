@@ -10,7 +10,7 @@
 #define VERSION "dev"
 #endif
 
-#include "./cmd/cmd.h"
+#include "cli/cli.h"
 
 static bool show_version = false;
 int root_handler (argparse_context_t *ctx) {
