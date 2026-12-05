@@ -48,5 +48,5 @@ Commands:
 ## Test
 
 ```
-sh compile.sh && ./bin/main submit "bash test.sh"
+sh compile.sh && ./bin/main submit "bash examples/test.sh"
 ```

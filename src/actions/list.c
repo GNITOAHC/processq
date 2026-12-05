@@ -1,5 +1,5 @@
-#include "../../core/state.h"
-#include "list.h"
+#include "core/state.h"
+#include "actions/list.h"
 
 #include <dirent.h>
 #include <errno.h>

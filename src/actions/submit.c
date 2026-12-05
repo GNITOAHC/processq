@@ -1,6 +1,6 @@
-#include "../../core/daemonize.h"
-#include "../../globals.h"
-#include "submit.h"
+#include "core/daemonize.h"
+#include "globals.h"
+#include "actions/submit.h"
 
 #include <stdarg.h>
 #include <stdbool.h>

@@ -1,5 +1,5 @@
-#include "../../core/state.h"
-#include "./stop.h"
+#include "core/state.h"
+#include "actions/stop.h"
 
 #include <fcntl.h>
 #include <signal.h>

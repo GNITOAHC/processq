@@ -1,5 +1,5 @@
-#include "../globals.h"
-#include "state.h"
+#include "globals.h"
+#include "core/state.h"
 
 #include <dirent.h>
 #include <stdio.h>

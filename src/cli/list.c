@@ -5,8 +5,8 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "../../actions/list/list.h"
-#include "./cmd.h"
+#include "actions/list.h"
+#include "cli/cli.h"
 
 int handle_list_command (argparse_context_t *ctx) {
     list_cfg_t *cfg = (list_cfg_t *)ctx->userdata;
