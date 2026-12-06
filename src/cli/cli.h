@@ -40,6 +40,15 @@ typedef struct {
 } delete_cfg_t;
 int handle_delete_command(argparse_context_t *ctx);
 
+// logs [-h] [--err] [--lines <n>] [--follow] <id>
+typedef struct {
+    const char *id;
+    bool err;
+    int lines;
+    bool follow;
+} logs_cfg_t;
+int handle_logs_command(argparse_context_t *ctx);
+
 // submit [-h] [--out <dir>] [--restart] <command>
 // command will be collected from the leftover arguments
 typedef struct {

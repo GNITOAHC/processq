@@ -120,6 +120,13 @@ before=$(snap); sleep 3; after=$(snap)
 check "idle monitor polling does not write" '[ "$before" = "$after" ]'
 "$Q" stop -y "$id_idle" >/dev/null
 
+# --- logs ----------------------------------------------------------------------------------
+id_log=$(submit_id -o logs "for i in 1 2 3 4 5; do echo line\$i; done; echo oops >&2")
+wait_for 3 "[ \"\$(field $id_log Status)\" = exited ]"
+check "logs shows the last lines" '[ "$("$Q" logs -n 2 "$id_log")" = "$(printf "line4\nline5")" ]'
+check "logs -n 0 shows everything" '[ "$("$Q" logs -n 0 "$id_log" | wc -l | tr -d " ")" = 5 ]'
+check "logs --err shows stderr" '"$Q" logs --err "$id_log" | grep -q oops'
+
 # --- invalid IDs ---------------------------------------------------------------------------
 check "rejects zero ID" '! "$Q" stop -y 0 2>/dev/null'
 check "rejects negative ID" '! "$Q" stop -y -- -1 2>/dev/null'

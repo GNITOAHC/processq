@@ -25,7 +25,7 @@ int root_handler (argparse_context_t *ctx) {
 int cli (int argc, char *argv[]) {
     argparse_t *parser       = argparse_new("queue", "A simple task daemonizer");
     argparse_command_t *root = argparse_root(parser);
-    argparse_command_t *submit, *list, *stop, *restart, *del;
+    argparse_command_t *submit, *list, *stop, *restart, *del, *logs;
     argparse_pos_t *pos;
 
     if (parser == NULL) { return 1; }
@@ -92,6 +92,18 @@ int cli (int argc, char *argv[]) {
     argparse_positional_required(pos, true);
     argparse_command_set_userdata(del, &delete_cfg);
     argparse_command_set_handler(del, handle_delete_command);
+
+    /* queue logs */
+    logs_cfg_t logs_cfg = { .id = NULL, .err = false, .lines = 20, .follow = false };
+
+    logs = argparse_command_add(root, "logs", "Show a task's output log");
+    argparse_flag_bool(logs, 'e', "err", &logs_cfg.err, "Show the stderr log instead of stdout");
+    argparse_flag_int(logs, 'n', "lines", &logs_cfg.lines, "Number of lines (0 = all, default 20)");
+    argparse_flag_bool(logs, 'f', "follow", &logs_cfg.follow, "Keep printing new output");
+    pos = argparse_positional_string(logs, "id", &logs_cfg.id, "Task ID");
+    argparse_positional_required(pos, true);
+    argparse_command_set_userdata(logs, &logs_cfg);
+    argparse_command_set_handler(logs, handle_logs_command);
 
     const int rc = argparse_run(parser, argc, argv);
     argparse_free(parser);

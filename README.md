@@ -47,6 +47,7 @@ Commands:
   stop, t, x              Stop a task and wait for confirmation
   restart, r              Restart a task, keeping its ID
   delete, rm              Delete a finished or lost task record
+  logs                    Show a task's output log
 
 Options:
   -v, --version           Show version information
@@ -60,6 +61,7 @@ queue list --all                           # include stopped / exited / failed t
 queue list --id 1                          # details, including exact log paths
 queue restart 1                            # same ID; no second monitor is created
 queue stop 1                               # waits until the task has really stopped
+queue logs 1 -n 50 -f                      # last 50 stdout lines, then follow (--err for stderr)
 queue delete 1                             # remove a finished task's record (logs are kept)
 ```
 

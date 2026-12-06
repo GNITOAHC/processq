@@ -70,6 +70,13 @@ auto-restart policy (otherwise it is unchanged).
 
 Only for stopped/exited/failed or lost tasks. Log files are kept.
 
+**Show logs:**
+
+    queue logs [-e] [-n N] [-f] <ID>
+
+Prints the last N lines (default 20, 0 = all) of the task's stdout log, or its stderr log with
+`-e/--err`. `-f/--follow` keeps printing new output until interrupted.
+
 ### Statuses
 
 starting, running, restarting, stopping, stopped, exited, failed, lost. `lost` means the task's
