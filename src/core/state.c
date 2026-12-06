@@ -21,6 +21,7 @@
 
 struct state_db {
     sqlite3 *conn;
+    int busy_timeout_ms;
     char err[512];
 };
 
@@ -317,8 +318,15 @@ static state_rc_t init_schema (state_db_t *db) {
         return fail_with(db, STATE_UNSUPPORTED, "schema version %d is newer than supported version %d",
                          version, SCHEMA_VERSION);
 
-    /* journal_mode cannot change inside a transaction. */
-    if ((rc = ensure_wal(db)) != STATE_OK) return rc;
+    /* journal_mode cannot change inside a transaction. Switching to WAL needs an exclusive lock,
+     * and while another process initializes the same database SQLite can report SQLITE_BUSY at
+     * once instead of invoking the busy handler, so retry within the busy timeout ourselves. */
+    for (int waited = 0;; waited += 50) {
+        rc = ensure_wal(db);
+        if (rc != STATE_BUSY || waited >= db->busy_timeout_ms) break;
+        sleep_ms(50);
+    }
+    if (rc != STATE_OK) return rc;
     if ((rc = begin_immediate(db)) != STATE_OK) return rc;
     /* Another process may have initialized it while we waited for the lock. */
     if ((rc = read_user_version(db, &version)) != STATE_OK) goto fail;
@@ -374,8 +382,8 @@ state_rc_t state_open (state_db_t **out, const char *path, state_role_t role) {
     if (r != SQLITE_OK) return sql_fail(db, r, "open state database");
 
     sqlite3_extended_result_codes(db->conn, 1);
-    sqlite3_busy_timeout(db->conn,
-                         role == STATE_ROLE_MONITOR ? MON_BUSY_TIMEOUT_MS : CLI_BUSY_TIMEOUT_MS);
+    db->busy_timeout_ms = role == STATE_ROLE_MONITOR ? MON_BUSY_TIMEOUT_MS : CLI_BUSY_TIMEOUT_MS;
+    sqlite3_busy_timeout(db->conn, db->busy_timeout_ms);
     /* Keep the WAL file between short-lived connections instead of recreating it every poll. */
     int persist = 1;
     sqlite3_file_control(db->conn, "main", SQLITE_FCNTL_PERSIST_WAL, &persist);

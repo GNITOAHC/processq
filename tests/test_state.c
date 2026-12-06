@@ -155,6 +155,41 @@ static void test_concurrent_init_and_ids (void) {
     state_close(db);
 }
 
+/* Many processes initializing the same fresh database at the same instant (released together
+ * through a pipe). Regression test: switching to WAL could fail with "database is locked". */
+static void test_simultaneous_first_open (void) {
+    enum { ROUNDS = 10, PROCS = 32 };
+    for (int r = 0; r < ROUNDS; ++r) {
+        char name[32], path[PATH_MAX];
+        snprintf(name, sizeof(name), "simultaneous%d", r);
+        fresh_dir(name, path, sizeof(path));
+        int go[2];
+        if (pipe(go) != 0) {
+            ++failures;
+            return;
+        }
+        for (int i = 0; i < PROCS; ++i) {
+            if (fork() == 0) {
+                char c;
+                close(go[1]);
+                if (read(go[0], &c, 1) < 0) _exit(1); /* returns 0 (EOF) once released */
+                state_db_t *db = NULL;
+                state_rc_t rc  = state_open(&db, path, STATE_ROLE_CLI);
+                if (rc != STATE_OK) fprintf(stderr, "  child: %s\n", state_errmsg(db));
+                state_close(db);
+                _exit(rc == STATE_OK ? 0 : 1);
+            }
+        }
+        close(go[0]);
+        close(go[1]); /* release all children at once */
+        for (int i = 0; i < PROCS; ++i) {
+            int st;
+            wait(&st);
+            CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 0);
+        }
+    }
+}
+
 static void test_round_trip (void) {
     char path[PATH_MAX];
     fresh_dir("roundtrip", path, sizeof(path));
@@ -375,6 +410,7 @@ int main (void) {
         { "permissive_dir_is_tightened", test_permissive_dir_is_tightened },
         { "relative_xdg_ignored", test_relative_xdg_ignored },
         { "concurrent_init_and_ids", test_concurrent_init_and_ids },
+        { "simultaneous_first_open", test_simultaneous_first_open },
         { "round_trip", test_round_trip },
         { "lifecycle_and_guards", test_lifecycle_and_guards },
         { "finish_resolves_late_requests", test_finish_resolves_late_requests },
