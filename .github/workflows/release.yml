@@ -77,6 +77,13 @@ jobs:
             grep -q "sqlite $(cat third_party/sqlite/VERSION)" version.txt
           fi
 
+      - name: Run Tests
+        if: matrix.target_arch == 'amd64' || matrix.target_os == 'darwin'
+        shell: bash
+        env:
+          CC: ${{ matrix.cc }}
+        run: ./tests/run.sh
+
       - name: Package Binary
         shell: bash
         run: |

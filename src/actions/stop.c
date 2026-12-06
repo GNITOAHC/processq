@@ -1,4 +1,4 @@
-#include "core/state.h"
+#include "core/pidfile.h"
 #include "actions/stop.h"
 
 #include <fcntl.h>

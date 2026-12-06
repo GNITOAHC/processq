@@ -10,7 +10,7 @@
 #include <unistd.h>
 
 #include "actions/submit.h"
-#include "core/state.h"
+#include "core/pidfile.h"
 #include "render/colors.h"
 #include "render/icons.h"
 #include "cli/cli.h"

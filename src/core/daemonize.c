@@ -1,5 +1,5 @@
 #include "core/daemonize.h"
-#include "core/state.h"
+#include "core/pidfile.h"
 
 #include <fcntl.h>
 #include <signal.h>
