@@ -1,21 +1,12 @@
 #include "actions/stop.h"
 #include "actions/control.h"
-#include "actions/reconcile.h"
 
 #include <stdio.h>
 
-static void print_task (const char *verb, const process_info_t *t) {
-    printf("%s: [%lld] %s, CMD: %s\n", verb, (long long)t->id, process_status_name(t->status),
-           t->command);
-}
-
 int stop (process_id_t id, bool assume_yes) {
-    char path[4096], err[512];
-    if (state_path_or_report(path, sizeof(path)) != 0) return 1;
-
+    char path[STATE_PATH_MAX], err[512];
     process_info_t t;
-    if (fetch_task(path, id, &t) != STATE_OK) return 1;
-    reconcile_task(path, &t);
+    if (load_task(path, id, true, &t) != 0) return 1;
     print_task("STOPPING", &t);
 
     int ret = 1;
@@ -32,23 +23,16 @@ int stop (process_id_t id, bool assume_yes) {
                 (long long)id, (long long)id);
         goto out;
     }
-    if (t.request_seq != t.applied_seq || t.status == PS_STOPPING) {
-        fprintf(stderr, "error: task %lld is busy with another request; try again shortly\n",
-                (long long)id);
-        goto out;
-    }
+    if (task_busy(&t)) goto out;
     if (!assume_yes && !confirm("Are you sure you want to stop this task?", true)) {
         printf("Task not stopped\n");
         goto out;
     }
 
-    int64_t seq    = 0;
-    state_db_t *db = NULL;
-    state_rc_t rc  = state_open(&db, path, STATE_ROLE_CLI);
-    if (rc == STATE_OK) rc = state_request_stop(db, id, t.generation, &seq);
-    if (rc != STATE_OK) snprintf(err, sizeof(err), "%s", state_errmsg(db));
-    state_close(db);
+    int64_t seq   = 0;
+    state_rc_t rc = send_request(path, &t, true, NULL, &seq, err, sizeof(err));
     if (rc == STATE_CONFLICT) {
+        /* The task may have finished on its own since we read it: stopping it is then a no-op. */
         process_info_t now;
         if (fetch_task(path, id, &now) == STATE_OK && process_status_is_terminal(now.status) &&
             now.generation == t.generation) {
@@ -60,45 +44,13 @@ int stop (process_id_t id, bool assume_yes) {
         state_free_process(&now);
     }
     if (rc != STATE_OK) {
-        fprintf(stderr, "error: %s\n", rc == STATE_PENDING ? state_strerror(rc) : err);
+        fprintf(stderr, "error: %s\n", err);
         goto out;
     }
 
     printf("Stop requested; waiting for the monitor...\n");
-    switch (wait_for_ack(path, id, t.generation, seq, err, sizeof(err))) {
-    case WAIT_OK:
-        printf("Task %lld stopped.\n", (long long)id);
-        ret = 0;
-        break;
-    case WAIT_FAILED:
-        fprintf(stderr, "error: stop failed: %s\n", err[0] ? err : "unknown error");
-        break;
-    case WAIT_SUPERSEDED:
-        fprintf(stderr, "error: the stop result is no longer available (superseded by a later "
-                        "request); check 'queue list --id %lld'\n",
-                (long long)id);
-        ret = 2;
-        break;
-    case WAIT_RELAUNCHED:
-        fprintf(stderr, "error: task %lld was relaunched while waiting\n", (long long)id);
-        ret = 2;
-        break;
-    case WAIT_GONE:
-        fprintf(stderr, "error: task %lld was deleted while waiting\n", (long long)id);
-        ret = 2;
-        break;
-    case WAIT_LOST:
-        fprintf(stderr, "error: task %lld is lost: its monitor is gone and cannot confirm the "
-                        "stop. The command may still be running.\n",
-                (long long)id);
-        break;
-    case WAIT_TIMEOUT:
-        fprintf(stderr,
-                "error: timed out waiting for the monitor. The stop request remains pending; "
-                "the outcome is unknown.\n");
-        ret = 2;
-        break;
-    }
+    ret = report_wait(wait_for_ack(path, id, t.generation, seq, err, sizeof(err)), "stop", id, err);
+    if (ret == 0) printf("Task %lld stopped.\n", (long long)id);
 out:
     state_free_process(&t);
     return ret;

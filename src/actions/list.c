@@ -20,7 +20,7 @@ static void short_command (const char *cmd, char *buf, size_t len) {
 }
 
 int list (bool all) {
-    char path[4096];
+    char path[STATE_PATH_MAX];
     if (state_path_or_report(path, sizeof(path)) != 0) return 1;
 
     process_info_t *items = NULL;
@@ -75,11 +75,9 @@ static void print_time (const char *label, int64_t ts) {
 }
 
 int list_by_id (process_id_t id) {
-    char path[4096];
-    if (state_path_or_report(path, sizeof(path)) != 0) return 1;
+    char path[STATE_PATH_MAX];
     process_info_t t;
-    if (fetch_task(path, id, &t) != STATE_OK) return 1;
-    reconcile_task(path, &t);
+    if (load_task(path, id, true, &t) != 0) return 1;
 
     printf("%-18s %lld\n", "ID:", (long long)t.id);
     printf("%-18s %s\n", "Status:", process_status_name(t.status));

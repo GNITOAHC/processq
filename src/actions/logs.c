@@ -52,10 +52,9 @@ static int copy_range (int fd, off_t from, off_t to) {
 }
 
 int show_logs (process_id_t id, bool use_stderr, int lines, bool follow) {
-    char path[4096];
-    if (state_path_or_report(path, sizeof(path)) != 0) return 1;
+    char path[STATE_PATH_MAX];
     process_info_t t;
-    if (fetch_task(path, id, &t) != STATE_OK) return 1;
+    if (load_task(path, id, false, &t) != 0) return 1;
 
     const char *log = use_stderr ? t.stderr_path : t.stdout_path;
     int fd          = open(log, O_RDONLY | O_CLOEXEC);

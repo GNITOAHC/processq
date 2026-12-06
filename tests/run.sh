@@ -12,7 +12,7 @@ if [ ! -f obj/sqlite3.o ]; then
 fi
 
 $CC -Wall -Wextra -Isrc -Ithird_party/sqlite \
-    tests/test_state.c src/core/state.c src/core/procid.c src/core/fsutil.c obj/sqlite3.o \
+    tests/test_state.c src/core/state.c src/core/procid.c src/core/util.c obj/sqlite3.o \
     -pthread -lm -o build/tests/test_state
 ./build/tests/test_state
 
@@ -21,7 +21,7 @@ $CC -O1 -DSQLITE_OMIT_LOAD_EXTENSION -Ithird_party/sqlite third_party/sqlite/she
     -pthread -lm -o build/tests/sqlite3
 
 for t in tests/*.sh; do
-    case "$t" in tests/run.sh | tests/bench.sh) continue ;; esac
+    case "$t" in tests/run.sh | tests/bench.sh | tests/lib.sh) continue ;; esac
     echo "==> $t"
     bash "$t"
 done

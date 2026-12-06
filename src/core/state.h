@@ -98,8 +98,6 @@ typedef struct {
     int auto_restart;   /* -1: keep, 0/1: set */
 } process_overrides_t;
 
-#define PROCESS_OVERRIDES_NONE ((process_overrides_t) { .logdir = NULL, .auto_restart = -1 })
-
 const char *state_backend_version(void);
 const char *state_strerror(state_rc_t rc);
 const char *process_status_name(process_status_t status);

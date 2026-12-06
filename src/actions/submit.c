@@ -1,6 +1,7 @@
 #include "actions/submit.h"
+#include "actions/control.h"
 #include "core/daemonize.h"
-#include "core/fsutil.h"
+#include "core/util.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -64,7 +65,7 @@ int launch_monitor (const char *state_path, const process_info_t *task, int64_t 
 }
 
 int submit (subp_t p, process_id_t *id) {
-    char path[4096], err[512];
+    char path[STATE_PATH_MAX], err[512];
     if (state_default_path(path, sizeof(path), err, sizeof(err)) != STATE_OK) {
         fprintf(stderr, "error: %s\n", err);
         return -1;

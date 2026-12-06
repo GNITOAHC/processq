@@ -1,8 +1,5 @@
 #pragma once
 
-#define MAX_PATH_LEN 512
-#define MAX_CMD_LEN  512
-
 /* Lifecycle timing (proposed defaults; see README "Timing"). */
 #define MONITOR_POLL_INTERVAL_MS 500   /* idle monitor checks its row this often */
 #define AUTO_RESTART_DELAY_MS    5000  /* delay before an automatic restart (interruptible) */

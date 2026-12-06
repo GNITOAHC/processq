@@ -5,13 +5,10 @@
 #include <stdio.h>
 
 int delete_task (process_id_t id, bool assume_yes) {
-    char path[4096];
-    if (state_path_or_report(path, sizeof(path)) != 0) return 1;
+    char path[STATE_PATH_MAX];
     process_info_t t;
-    if (fetch_task(path, id, &t) != STATE_OK) return 1;
-    reconcile_task(path, &t);
-    printf("DELETING: [%lld] %s, CMD: %s\n", (long long)t.id, process_status_name(t.status),
-           t.command);
+    if (load_task(path, id, true, &t) != 0) return 1;
+    print_task("DELETING", &t);
 
     int ret = 1;
     if (!process_status_is_terminal(t.status) && t.status != PS_LOST) {

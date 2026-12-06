@@ -2,39 +2,8 @@
 # Fault-injection tests: dead/stopped monitors, stale and reused PIDs, unclaimed rows, lock
 # contention and racing requests. Uses an isolated state directory and only test-owned processes.
 # Requires bin/main and build/tests/sqlite3 (built by tests/run.sh).
-set -u
-
-ROOT=$(cd "$(dirname "$0")/.." && pwd)
-Q="$ROOT/bin/main"
-SQL="$ROOT/build/tests/sqlite3"
-T=$(mktemp -d "${TMPDIR:-/tmp}/processq-faults-XXXXXX")
-T=$(cd "$T" && pwd -P)
-export XDG_STATE_HOME="$T/state"
-DB="$XDG_STATE_HOME/processq/state.db"
-cd "$T" || exit 1
-
-FAILS=0
-EXTRA_PIDS=""
-pass () { printf 'ok   %s\n' "$1"; }
-fail () { printf 'FAIL %s\n' "$1"; FAILS=$((FAILS + 1)); }
-check () { if eval "$2"; then pass "$1"; else fail "$1"; fi; }
-field () { "$Q" list --id "$1" 2>/dev/null | sed -n "s/^$2: *//p"; }
-alive () { [ -n "$1" ] && [ "$1" != "-" ] && kill -0 "$1" 2>/dev/null; }
-wait_for () {
-    local end=$((SECONDS + $1))
-    while [ $SECONDS -lt $end ]; do eval "$2" && return 0; sleep 0.1; done
-    eval "$2"
-}
-submit_id () { "$Q" submit "$@" 2>&1 | sed -n 's/^ID: *//p'; }
-sql () { "$SQL" "$DB" "$1"; }
-
-cleanup () {
-    for pid in $EXTRA_PIDS; do kill -CONT "$pid" 2>/dev/null; done
-    for id in $("$Q" list 2>/dev/null | awk 'NR>1 && $2 != "lost" {print $1}'); do "$Q" stop -y "$id" >/dev/null 2>&1; done
-    for pid in $EXTRA_PIDS; do kill -9 -- "-$pid" 2>/dev/null; kill -9 "$pid" 2>/dev/null; done
-    rm -rf "$T"
-}
-trap cleanup EXIT
+source "$(dirname "$0")/lib.sh"
+setup_tests faults
 
 # --- monitor killed while its child survives -----------------------------------------------
 id=$(submit_id "sleep 1000")
@@ -129,4 +98,4 @@ check "racing requests leave a consistent state" '{ [ "$status" = stopped ] && [
 "$Q" stop -y "$id" >/dev/null 2>&1
 check "no task processes left after the race" 'wait_for 3 "[ \$(pgrep -fx \"sleep 1001\" | wc -l) -eq 0 ]"'
 
-if [ $FAILS -eq 0 ]; then echo "all fault tests passed"; else echo "$FAILS fault test(s) failed"; exit 1; fi
+finish_tests

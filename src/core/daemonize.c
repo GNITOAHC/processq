@@ -11,6 +11,7 @@
  */
 #include "core/daemonize.h"
 #include "core/procid.h"
+#include "core/util.h"
 #include "globals.h"
 
 #include <errno.h>
@@ -57,17 +58,6 @@ static void drain_wake_pipe (void) {
 /* Small helpers                                                                              */
 /* ------------------------------------------------------------------------------------------ */
 
-static int64_t now_ms (void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
-}
-
-static void sleep_ms (int64_t ms) {
-    struct timespec ts = { .tv_sec = ms / 1000, .tv_nsec = (ms % 1000) * 1000000 };
-    while (nanosleep(&ts, &ts) != 0 && errno == EINTR) {}
-}
-
 static void set_cloexec (int fd) { fcntl(fd, F_SETFD, fcntl(fd, F_GETFD) | FD_CLOEXEC); }
 static void set_nonblock (int fd) { fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK); }
 
@@ -104,6 +94,7 @@ typedef struct {
     int64_t next_poll;
     bool db_failing;
     char last_err[256];
+    int ack_fd; /* startup acknowledgement pipe to the submitting CLI; -1 once answered */
 } monitor_t;
 
 static void mlog (const monitor_t *m, const char *level, const char *fmt, ...) {
@@ -292,6 +283,19 @@ static const char *identity_of (pid_t pid, char *buf, size_t len) {
 /* Transitions                                                                                */
 /* ------------------------------------------------------------------------------------------ */
 
+/* Answer the CLI waiting in daemonize() (once; later calls are no-ops). */
+static void startup_ack (monitor_t *m, bool ok, const char *msg) {
+    if (m->ack_fd < 0) return;
+    char buf[512];
+    int n = snprintf(buf, sizeof(buf), "%c%s", ok ? '0' : '1', msg ? msg : "");
+    if (n > 0) {
+        ssize_t r = write(m->ack_fd, buf, (size_t)n < sizeof(buf) ? (size_t)n : sizeof(buf) - 1);
+        (void)r;
+    }
+    close(m->ack_fd);
+    m->ack_fd = -1;
+}
+
 /* Record a terminal status, resolve outstanding requests and exit the monitor. */
 static void finish (monitor_t *m, process_status_t status, const int *ws, bool ack_ok,
                     const char *error) {
@@ -311,31 +315,47 @@ static void ownership_lost (monitor_t *m) {
     exit(EXIT_FAILURE);
 }
 
-/* Spawn a replacement child (manual restart or automatic restart after the delay). */
-static void respawn (monitor_t *m) {
-    char err[256];
+/*
+ * Spawn the task and record it: the first start and every respawn (manual or automatic restart).
+ * Failures are reported to a CLI still waiting for the startup acknowledgement, recorded, and end
+ * the monitor. A respawn completes the request being executed (if any).
+ */
+static void start_child (monitor_t *m, bool respawn) {
+    char err[256], ident[256];
     pid_t pid = spawn_child(m, err, sizeof(err));
     if (pid < 0) {
-        mlog(m, "error", "restart failed: %s", err);
+        mlog(m, "error", "%s failed: %s", respawn ? "restart" : "start", err);
+        startup_ack(m, false, err);
         finish(m, PS_FAILED, NULL, false, err);
     }
     m->child = pid;
     m->phase = PH_RUNNING;
 
-    char ident[256];
     state_rc_t rc;
     PERSIST(m, rc,
             state_monitor_child_started(db, m->a->id, m->a->generation, pid,
-                                        identity_of(pid, ident, sizeof(ident)), true, m->op_seq));
-    if (rc == STATE_CONFLICT) ownership_lost(m);
+                                        identity_of(pid, ident, sizeof(ident)), respawn,
+                                        m->op_seq));
     if (rc != STATE_OK) {
         /* Do not leave a child running that the registry does not know about. */
         terminate_and_reap(m);
-        finish(m, PS_FAILED, NULL, false, "could not record the restarted child");
+        snprintf(err, sizeof(err), "could not record child: %s", m->last_err);
+        startup_ack(m, false, err);
+        if (rc == STATE_CONFLICT) ownership_lost(m);
+        finish(m, PS_FAILED, NULL, false, err);
     }
-    mlog(m, "info", "Process restarted (pid=%d)", (int)pid);
+    startup_ack(m, true, NULL);
+    if (respawn) mlog(m, "info", "Process restarted (pid=%d)", (int)pid);
     m->op     = OP_NONE;
     m->op_seq = 0;
+}
+
+/* The child exited and a restart follows: record the exit (no-op when the status is unknown). */
+static void record_exit (monitor_t *m, const int *ws) {
+    if (ws == NULL) return;
+    state_rc_t rc;
+    PERSIST(m, rc, state_monitor_child_exited(db, m->a->id, m->a->generation, *ws, PS_RESTARTING));
+    if (rc == STATE_CONFLICT) ownership_lost(m);
 }
 
 static void begin_terminate (monitor_t *m, op_t why) {
@@ -368,7 +388,7 @@ static void begin_restart (monitor_t *m, int64_t seq) {
     m->op     = OP_RESTART;
     m->op_seq = seq;
     if (m->child <= 0) { /* waiting out the automatic restart delay: restart now */
-        respawn(m);
+        start_child(m, true);
         return;
     }
     mlog(m, "info", "Restarting process on request (pid=%d)", (int)m->child);
@@ -377,29 +397,20 @@ static void begin_restart (monitor_t *m, int64_t seq) {
 
 static void on_child_exit (monitor_t *m, const int *ws) {
     log_exit_status(m, ws);
-    state_rc_t rc;
 
     if (m->phase == PH_TERMINATING) {
         if (m->term_for == OP_STOP || g_terminate)
             finish(m, PS_STOPPED, ws, m->op == OP_STOP,
                    "monitor received a termination signal before the restart completed");
-        if (ws) {
-            PERSIST(m, rc,
-                    state_monitor_child_exited(db, m->a->id, m->a->generation, *ws, PS_RESTARTING));
-            if (rc == STATE_CONFLICT) ownership_lost(m);
-        }
-        respawn(m);
+        record_exit(m, ws);
+        start_child(m, true);
         return;
     }
 
     if (g_terminate) finish(m, PS_STOPPED, ws, true, NULL);
 
     if (m->auto_restart) {
-        if (ws) {
-            PERSIST(m, rc,
-                    state_monitor_child_exited(db, m->a->id, m->a->generation, *ws, PS_RESTARTING));
-            if (rc == STATE_CONFLICT) ownership_lost(m);
-        }
+        record_exit(m, ws);
         mlog(m, "info", "Restarting process in %d seconds", AUTO_RESTART_DELAY_MS / 1000);
         m->phase            = PH_DELAY;
         m->restart_deadline = now_ms() + AUTO_RESTART_DELAY_MS;
@@ -461,18 +472,6 @@ static int poll_row (monitor_t *m) {
 /* Monitor entry                                                                              */
 /* ------------------------------------------------------------------------------------------ */
 
-static void startup_ack (int *fd, bool ok, const char *msg) {
-    if (*fd < 0) return;
-    char buf[512];
-    int n = snprintf(buf, sizeof(buf), "%c%s", ok ? '0' : '1', msg ? msg : "");
-    if (n > 0) {
-        ssize_t r = write(*fd, buf, (size_t)n < sizeof(buf) ? (size_t)n : sizeof(buf) - 1);
-        (void)r;
-    }
-    close(*fd);
-    *fd = -1;
-}
-
 static void install_signals (void) {
     if (pipe(g_wake) != 0) _exit(EXIT_FAILURE);
     for (int i = 0; i < 2; ++i) {
@@ -500,6 +499,7 @@ static void monitor_main (const daemonize_args_t *a, int ack_fd) {
     m.stderr_path  = xstrdup(a->stderr_path);
     m.auto_restart = a->auto_restart;
     m.op           = OP_NONE;
+    m.ack_fd       = ack_fd;
 
     install_signals();
     int devnull = open("/dev/null", O_RDWR);
@@ -520,32 +520,14 @@ static void monitor_main (const daemonize_args_t *a, int ack_fd) {
                                 identity_of(getpid(), ident, sizeof(ident))));
     if (rc != STATE_OK) {
         snprintf(err, sizeof(err), "could not claim task: %s", m.last_err);
-        startup_ack(&ack_fd, false, err);
+        startup_ack(&m, false, err);
         exit(EXIT_FAILURE);
     }
 
-    /* 2. Spawn and record the child. */
-    pid_t pid = spawn_child(&m, err, sizeof(err));
-    if (pid < 0) {
-        mlog(&m, "error", "start failed: %s", err);
-        startup_ack(&ack_fd, false, err);
-        finish(&m, PS_FAILED, NULL, false, err);
-    }
-    m.child = pid;
-    m.phase = PH_RUNNING;
-    PERSIST(&m, rc,
-            state_monitor_child_started(db, a->id, a->generation, pid,
-                                        identity_of(pid, ident, sizeof(ident)), false, 0));
-    if (rc != STATE_OK) {
-        terminate_and_reap(&m);
-        snprintf(err, sizeof(err), "could not record child: %s", m.last_err);
-        startup_ack(&ack_fd, false, err);
-        if (rc == STATE_CONFLICT) exit(EXIT_FAILURE);
-        finish(&m, PS_FAILED, NULL, false, err);
-    }
-    startup_ack(&ack_fd, true, NULL);
+    /* 2. Spawn and record the child; this also acknowledges the startup. */
+    start_child(&m, false);
     mlog(&m, "info", "Monitor started (task=%lld generation=%lld monitor=%d child=%d)",
-         (long long)a->id, (long long)a->generation, (int)getpid(), (int)pid);
+         (long long)a->id, (long long)a->generation, (int)getpid(), (int)m.child);
 
     /* 3. Supervise. */
     m.next_poll = now_ms() + MONITOR_POLL_INTERVAL_MS;
@@ -581,7 +563,7 @@ static void monitor_main (const daemonize_args_t *a, int ack_fd) {
         }
         if (m.phase == PH_DELAY && now >= m.restart_deadline) {
             /* Re-check intent and ownership right before spawning; never spawn blind. */
-            if (poll_row(&m) == 0 && m.phase == PH_DELAY && m.op == OP_NONE) respawn(&m);
+            if (poll_row(&m) == 0 && m.phase == PH_DELAY && m.op == OP_NONE) start_child(&m, true);
             else if (m.phase == PH_DELAY) m.restart_deadline = now_ms() + MONITOR_POLL_INTERVAL_MS;
         }
 

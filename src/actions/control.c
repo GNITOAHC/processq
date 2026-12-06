@@ -1,22 +1,10 @@
 #include "actions/control.h"
 #include "actions/reconcile.h"
+#include "core/util.h"
 #include "globals.h"
 
-#include <errno.h>
 #include <stdio.h>
 #include <string.h>
-#include <time.h>
-
-static int64_t now_ms (void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
-}
-
-static void sleep_ms (int64_t ms) {
-    struct timespec ts = { .tv_sec = ms / 1000, .tv_nsec = (ms % 1000) * 1000000 };
-    while (nanosleep(&ts, &ts) != 0 && errno == EINTR) {}
-}
 
 int state_path_or_report (char *buf, size_t len) {
     char err[512];
@@ -35,6 +23,67 @@ state_rc_t fetch_task (const char *state_path, process_id_t id, process_info_t *
     else if (rc != STATE_OK) fprintf(stderr, "error: %s\n", state_errmsg(db));
     state_close(db);
     return rc;
+}
+
+int load_task (char *path, process_id_t id, bool reconcile, process_info_t *out) {
+    if (state_path_or_report(path, STATE_PATH_MAX) != 0) return -1;
+    if (fetch_task(path, id, out) != STATE_OK) return -1;
+    if (reconcile) reconcile_task(path, out);
+    return 0;
+}
+
+void print_task (const char *verb, const process_info_t *t) {
+    printf("%s: [%lld] %s, CMD: %s\n", verb, (long long)t->id, process_status_name(t->status),
+           t->command);
+}
+
+bool task_busy (const process_info_t *t) {
+    if (t->request_seq == t->applied_seq && t->status != PS_STOPPING) return false;
+    fprintf(stderr, "error: task %lld is busy with another request; try again shortly\n",
+            (long long)t->id);
+    return true;
+}
+
+state_rc_t send_request (const char *state_path, const process_info_t *t, bool stop,
+                         const process_overrides_t *ov, int64_t *seq, char *errbuf,
+                         size_t errlen) {
+    state_db_t *db = NULL;
+    state_rc_t rc  = state_open(&db, state_path, STATE_ROLE_CLI);
+    if (rc == STATE_OK)
+        rc = stop ? state_request_stop(db, t->id, t->generation, seq)
+                  : state_request_restart(db, t->id, t->generation, ov, seq);
+    if (rc != STATE_OK)
+        snprintf(errbuf, errlen, "%s", rc == STATE_PENDING ? state_strerror(rc) : state_errmsg(db));
+    state_close(db);
+    return rc;
+}
+
+int report_wait (wait_rc_t rc, const char *verb, process_id_t id, const char *err) {
+    long long n = (long long)id;
+    switch (rc) {
+    case WAIT_OK: return 0;
+    case WAIT_FAILED:
+        fprintf(stderr, "error: %s failed: %s\n", verb, err[0] ? err : "unknown error");
+        return 1;
+    case WAIT_SUPERSEDED:
+        fprintf(stderr, "error: the %s result is no longer available (superseded by a later "
+                        "request); check 'queue list --id %lld'\n",
+                verb, n);
+        return 2;
+    case WAIT_RELAUNCHED: fprintf(stderr, "error: task %lld was relaunched while waiting\n", n); return 2;
+    case WAIT_GONE: fprintf(stderr, "error: task %lld was deleted while waiting\n", n); return 2;
+    case WAIT_LOST:
+        fprintf(stderr, "error: task %lld is lost: its monitor is gone and cannot confirm the %s. "
+                        "The command may still be running.\n",
+                n, verb);
+        return 1;
+    case WAIT_TIMEOUT:
+        fprintf(stderr, "error: timed out waiting for the monitor. The %s request remains pending; "
+                        "the outcome is unknown.\n",
+                verb);
+        return 2;
+    }
+    return 1;
 }
 
 bool confirm (const char *question, bool default_yes) {

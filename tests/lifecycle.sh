@@ -1,35 +1,7 @@
 #!/bin/bash
 # End-to-end lifecycle tests against an isolated state directory.
-# Requires bin/main (./compile.sh). Never touches the user's real state or tasks.
-set -u
-
-ROOT=$(cd "$(dirname "$0")/.." && pwd)
-Q="$ROOT/bin/main"
-T=$(mktemp -d "${TMPDIR:-/tmp}/processq-lifecycle-XXXXXX")
-T=$(cd "$T" && pwd -P)
-export XDG_STATE_HOME="$T/state"
-cd "$T" || exit 1
-
-FAILS=0
-pass () { printf 'ok   %s\n' "$1"; }
-fail () { printf 'FAIL %s\n' "$1"; FAILS=$((FAILS + 1)); }
-check () { if eval "$2"; then pass "$1"; else fail "$1"; fi; }
-
-field () { "$Q" list --id "$1" 2>/dev/null | sed -n "s/^$2: *//p"; }
-alive () { [ -n "$1" ] && [ "$1" != "-" ] && kill -0 "$1" 2>/dev/null; }
-wait_for () { # wait_for <seconds> <condition>
-    local end=$((SECONDS + $1))
-    while [ $SECONDS -lt $end ]; do eval "$2" && return 0; sleep 0.1; done
-    eval "$2"
-}
-submit_id () { "$Q" submit "$@" 2>&1 | sed -n 's/^ID: *//p'; }
-
-cleanup () {
-    for id in $("$Q" list 2>/dev/null | awk 'NR>1 {print $1}'); do "$Q" stop -y "$id" >/dev/null 2>&1; done
-    for pid in ${EXTRA_PIDS:-}; do kill -9 "$pid" 2>/dev/null; done
-    rm -rf "$T"
-}
-trap cleanup EXIT
+source "$(dirname "$0")/lib.sh"
+setup_tests lifecycle
 
 # --- submit and stable IDs -------------------------------------------------------------
 id1=$(submit_id -o logs "echo hello; sleep 1000")
@@ -133,4 +105,4 @@ check "rejects negative ID" '! "$Q" stop -y -- -1 2>/dev/null'
 check "rejects junk ID" '! "$Q" stop -y 1x 2>/dev/null'
 check "rejects unknown ID" '! "$Q" stop -y 999 2>/dev/null'
 
-if [ $FAILS -eq 0 ]; then echo "all lifecycle tests passed"; else echo "$FAILS lifecycle test(s) failed"; exit 1; fi
+finish_tests
