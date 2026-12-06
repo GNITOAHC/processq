@@ -40,3 +40,6 @@ int update_child_pid(pid_t parent_pid, pid_t new_child_pid);
  * returned array is allready sorted by parent_pid
  */
 pidinfo_t *read_pidfiles(int *);
+
+/* Version string of the embedded SQLite library. */
+const char *state_backend_version(void);

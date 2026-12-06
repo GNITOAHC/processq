@@ -9,6 +9,10 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <sqlite3.h>
+
+const char *state_backend_version (void) { return sqlite3_libversion(); }
+
 static int mkdir_p (const char *path, mode_t _mode) {
     (void)_mode;
     char cmd[1024];

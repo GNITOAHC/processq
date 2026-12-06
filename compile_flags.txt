@@ -1,2 +1,3 @@
 -Isrc
 -Ithird_party/libargparse/include
+-Ithird_party/sqlite

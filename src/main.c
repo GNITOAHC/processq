@@ -11,11 +11,12 @@
 #endif
 
 #include "cli/cli.h"
+#include "core/state.h"
 
 static bool show_version = false;
 int root_handler (argparse_context_t *ctx) {
     if (show_version) {
-        printf("processq %s\n", VERSION);
+        printf("processq %s (sqlite %s)\n", VERSION, state_backend_version());
     } else {
         argparse_print_help(ctx->command, stdout);
     }
