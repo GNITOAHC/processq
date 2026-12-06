@@ -1,5 +1,6 @@
 #include "actions/restart.h"
 #include "actions/control.h"
+#include "actions/reconcile.h"
 #include "actions/submit.h"
 
 #include <stdio.h>
@@ -80,6 +81,7 @@ int restart (process_id_t id, const char *logdir, int auto_restart, bool assume_
 
     process_info_t t;
     if (fetch_task(path, id, &t) != STATE_OK) return 1;
+    reconcile_task(path, &t);
     printf("RESTARTING: [%lld] %s, CMD: %s\n", (long long)t.id, process_status_name(t.status),
            t.command);
 

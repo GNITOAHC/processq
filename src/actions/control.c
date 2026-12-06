@@ -1,4 +1,5 @@
 #include "actions/control.h"
+#include "actions/reconcile.h"
 #include "globals.h"
 
 #include <errno.h>
@@ -63,6 +64,7 @@ wait_rc_t wait_for_ack (const char *state_path, process_id_t id, int64_t generat
 
         if (rc == STATE_NOT_FOUND) return WAIT_GONE;
         if (rc == STATE_OK) {
+            if (p.generation == generation && p.applied_seq < seq) reconcile_task(state_path, &p);
             wait_rc_t out = WAIT_TIMEOUT;
             bool done     = true;
             if (p.generation != generation) out = WAIT_RELAUNCHED;

@@ -33,6 +33,13 @@ typedef struct {
 } stop_cfg_t;
 int handle_stop_command(argparse_context_t *ctx);
 
+// delete [-h] [--yes] <id>
+typedef struct {
+    const char *id;
+    bool yes;
+} delete_cfg_t;
+int handle_delete_command(argparse_context_t *ctx);
+
 // submit [-h] [--out <dir>] [--restart] <command>
 // command will be collected from the leftover arguments
 typedef struct {

@@ -16,8 +16,12 @@ $CC -Wall -Wextra -Isrc -Ithird_party/sqlite \
     -pthread -lm -o build/tests/test_state
 ./build/tests/test_state
 
+# SQLite shell (test-only) for fault-injection tests that need to edit rows directly.
+$CC -O1 -DSQLITE_OMIT_LOAD_EXTENSION -Ithird_party/sqlite third_party/sqlite/shell.c obj/sqlite3.o \
+    -pthread -lm -o build/tests/sqlite3
+
 for t in tests/*.sh; do
-    [ "$t" = tests/run.sh ] && continue
+    case "$t" in tests/run.sh | tests/bench.sh) continue ;; esac
     echo "==> $t"
     bash "$t"
 done

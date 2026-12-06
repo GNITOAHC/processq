@@ -1,5 +1,6 @@
 #include "actions/list.h"
 #include "actions/control.h"
+#include "actions/reconcile.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -35,6 +36,12 @@ int list (bool all) {
         printf(all ? "No tasks.\n" : "No active tasks. Use --all to include finished tasks.\n");
         return 0;
     }
+    size_t lost = 0;
+    for (size_t i = 0; i < count; ++i) {
+        reconcile_task(path, &items[i]);
+        if (items[i].status == PS_LOST) ++lost;
+    }
+
     printf("%-6s %-11s %-8s %-8s %s\n", "ID", "STATUS", "RESTARTS", "PID", "COMMAND");
     for (size_t i = 0; i < count; ++i) {
         const process_info_t *t = &items[i];
@@ -46,6 +53,11 @@ int list (bool all) {
                (long long)t->restart_count, pid, cmd);
     }
     state_free_list(items, count);
+    if (lost > 0)
+        fprintf(stderr,
+                "\nwarning: %zu task(s) lost their monitor; their commands may still be running.\n"
+                "Inspect with 'queue list --id <id>', clean up manually, then 'queue delete <id>'.\n",
+                lost);
     return 0;
 }
 
@@ -67,6 +79,7 @@ int list_by_id (process_id_t id) {
     if (state_path_or_report(path, sizeof(path)) != 0) return 1;
     process_info_t t;
     if (fetch_task(path, id, &t) != STATE_OK) return 1;
+    reconcile_task(path, &t);
 
     printf("%-18s %lld\n", "ID:", (long long)t.id);
     printf("%-18s %s\n", "Status:", process_status_name(t.status));
@@ -79,7 +92,9 @@ int list_by_id (process_id_t id) {
     printf("%-18s %lld\n", "Generation:", (long long)t.generation);
     if (t.monitor_pid > 0) printf("%-18s %d\n", "Monitor PID:", (int)t.monitor_pid);
     else printf("%-18s -\n", "Monitor PID:");
-    if (t.child_pid > 0) printf("%-18s %d\n", "Child PID:", (int)t.child_pid);
+    if (t.child_pid > 0 && t.status == PS_LOST)
+        printf("%-18s %d (unverified: %s)\n", "Child PID:", (int)t.child_pid, child_liveness(&t));
+    else if (t.child_pid > 0) printf("%-18s %d\n", "Child PID:", (int)t.child_pid);
     else printf("%-18s -\n", "Child PID:");
     if (t.has_exit_code) printf("%-18s exit code %d\n", "Last exit:", t.exit_code);
     else if (t.has_exit_signal) printf("%-18s signal %d\n", "Last exit:", t.exit_signal);

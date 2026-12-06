@@ -1,5 +1,6 @@
 #include "actions/stop.h"
 #include "actions/control.h"
+#include "actions/reconcile.h"
 
 #include <stdio.h>
 
@@ -14,6 +15,7 @@ int stop (process_id_t id, bool assume_yes) {
 
     process_info_t t;
     if (fetch_task(path, id, &t) != STATE_OK) return 1;
+    reconcile_task(path, &t);
     print_task("STOPPING", &t);
 
     int ret = 1;

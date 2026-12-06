@@ -25,7 +25,7 @@ int root_handler (argparse_context_t *ctx) {
 int cli (int argc, char *argv[]) {
     argparse_t *parser       = argparse_new("queue", "A simple task daemonizer");
     argparse_command_t *root = argparse_root(parser);
-    argparse_command_t *submit, *list, *stop, *restart;
+    argparse_command_t *submit, *list, *stop, *restart, *del;
     argparse_pos_t *pos;
 
     if (parser == NULL) { return 1; }
@@ -81,6 +81,17 @@ int cli (int argc, char *argv[]) {
     argparse_positional_required(pos, true);
     argparse_command_set_userdata(restart, &restart_cfg);
     argparse_command_set_handler(restart, handle_restart_command);
+
+    /* queue delete */
+    delete_cfg_t delete_cfg = { .id = NULL, .yes = false };
+
+    del = argparse_command_add(root, "delete", "Delete a finished or lost task record");
+    argparse_command_add_alias(del, "rm");
+    argparse_flag_bool(del, 'y', "yes", &delete_cfg.yes, "Do not ask for confirmation");
+    pos = argparse_positional_string(del, "id", &delete_cfg.id, "Task ID");
+    argparse_positional_required(pos, true);
+    argparse_command_set_userdata(del, &delete_cfg);
+    argparse_command_set_handler(del, handle_delete_command);
 
     const int rc = argparse_run(parser, argc, argv);
     argparse_free(parser);
