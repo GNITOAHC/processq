@@ -1,4 +1,3 @@
-#include <getopt.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -47,34 +46,38 @@ int cli (int argc, char *argv[]) {
     argparse_command_set_handler(submit, handle_submit_command);
 
     /* queue list */
-    list_cfg_t list_cfg = { .id = -1 };
+    list_cfg_t list_cfg = { .id = NULL, .all = false };
 
-    list = argparse_command_add(root, "list", "List all running processes");
+    list = argparse_command_add(root, "list", "List tasks (active and lost by default)");
     argparse_command_add_alias(list, "ls");
     argparse_command_add_alias(list, "l");
-    argparse_flag_int(list, 'i', "id", &list_cfg.id, "Process ID");
+    argparse_flag_string(list, 'i', "id", &list_cfg.id, "Show one task in detail");
+    argparse_flag_bool(list, 'a', "all", &list_cfg.all, "Include stopped, exited and failed tasks");
     argparse_command_set_userdata(list, &list_cfg);
     argparse_command_set_handler(list, handle_list_command);
 
     /* queue stop */
-    stop_cfg_t stop_cfg = { .id = -1 };
+    stop_cfg_t stop_cfg = { .id = NULL, .yes = false };
 
-    stop = argparse_command_add(root, "stop", "Stop a running process");
+    stop = argparse_command_add(root, "stop", "Stop a task and wait for confirmation");
     argparse_command_add_alias(stop, "t");
     argparse_command_add_alias(stop, "x");
-    pos = argparse_positional_int(stop, "id", &stop_cfg.id, "Process ID");
+    argparse_flag_bool(stop, 'y', "yes", &stop_cfg.yes, "Do not ask for confirmation");
+    pos = argparse_positional_string(stop, "id", &stop_cfg.id, "Task ID");
     argparse_positional_required(pos, true);
     argparse_command_set_userdata(stop, &stop_cfg);
     argparse_command_set_handler(stop, handle_stop_command);
 
     /* queue restart */
-    restart_cfg_t restart_cfg = { .id = -1, .out = NULL, .restart = false };
+    restart_cfg_t restart_cfg = { .id = NULL, .out = NULL, .restart = false, .no_restart = false, .yes = false };
 
-    restart = argparse_command_add(root, "restart", "Restart a running process");
+    restart = argparse_command_add(root, "restart", "Restart a task, keeping its ID");
     argparse_command_add_alias(restart, "r");
-    argparse_flag_string(restart, 'o', "out", &restart_cfg.out, "Output directory");
-    argparse_flag_bool(restart, 'r', "restart", &restart_cfg.restart, "Restart on exit");
-    pos = argparse_positional_int(restart, "id", &restart_cfg.id, "Process ID");
+    argparse_flag_string(restart, 'o', "out", &restart_cfg.out, "New output directory");
+    argparse_flag_bool(restart, 'r', "restart", &restart_cfg.restart, "Enable restart on exit");
+    argparse_flag_bool(restart, 'n', "no-restart", &restart_cfg.no_restart, "Disable restart on exit");
+    argparse_flag_bool(restart, 'y', "yes", &restart_cfg.yes, "Do not ask for confirmation");
+    pos = argparse_positional_string(restart, "id", &restart_cfg.id, "Task ID");
     argparse_positional_required(pos, true);
     argparse_command_set_userdata(restart, &restart_cfg);
     argparse_command_set_handler(restart, handle_restart_command);

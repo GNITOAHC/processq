@@ -1,6 +1,11 @@
 #pragma once
 
-int list(void); /* List all processes, return -1 for error, 0 for success */
+#include <stdbool.h>
 
-/* List process by ID, return -1 for error, 0 for success */
-int list_by_id(const long id);
+#include "core/state.h"
+
+/* List tasks: active and unresolved (lost) by default, everything with all=true. 0/1. */
+int list(bool all);
+
+/* Show one task in detail. Returns 0 or 1. */
+int list_by_id(process_id_t id);

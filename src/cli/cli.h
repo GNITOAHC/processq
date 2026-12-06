@@ -1,24 +1,35 @@
 #pragma once
 
 #include <argparse.h>
+#include <stdbool.h>
 
-// list [-h] [--id <id>]
+#include "core/state.h"
+
+/* Parse a task ID: a positive base-10 64-bit integer with no sign or extra characters.
+ * Prints an error and returns -1 on failure. */
+int parse_task_id(const char *s, process_id_t *out);
+
+// list [-h] [--all] [--id <id>]
 typedef struct {
-    int id;
+    const char *id;
+    bool all;
 } list_cfg_t;
 int handle_list_command(argparse_context_t *ctx);
 
-// restart [-h] [--out <dir>] [--restart] <id>
+// restart [-h] [--out <dir>] [--restart | --no-restart] [--yes] <id>
 typedef struct {
-    int id;
+    const char *id;
     const char *out;
     bool restart;
+    bool no_restart;
+    bool yes;
 } restart_cfg_t;
 int handle_restart_command(argparse_context_t *ctx);
 
-// stop [-h] <id>
+// stop [-h] [--yes] <id>
 typedef struct {
-    int id;
+    const char *id;
+    bool yes;
 } stop_cfg_t;
 int handle_stop_command(argparse_context_t *ctx);
 

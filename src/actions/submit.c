@@ -1,85 +1,107 @@
-#include "core/daemonize.h"
-#include "globals.h"
 #include "actions/submit.h"
+#include "core/daemonize.h"
+#include "core/fsutil.h"
 
-#include <stdarg.h>
-#include <stdbool.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 #include <unistd.h>
 
-/* Should free the returned pointer */
-static char *get_path (void) {
-    char *cwd = getcwd(NULL, 0);
-    return cwd;
-}
-
-static char *concat_path (char *str, ...) {
-    va_list args;
-    va_start(args, str);
-    char *path    = (char *)malloc(MAX_PATH_LEN);
-    char *cur_str = str;
-
-    char *p;
-    size_t idx = 0;
-    while (cur_str != NULL) {
-        for (p = cur_str; *p != '\0' && *p != '\n'; ++p) {
-            path[idx++] = *p;
+char *prepare_logdir (const char *logdir) {
+    char *abs = NULL;
+    if (logdir != NULL && logdir[0] == '/') {
+        abs = strdup(logdir);
+    } else {
+        char *cwd = getcwd(NULL, 0);
+        if (cwd == NULL) {
+            perror("getcwd");
+            return NULL;
         }
-        cur_str = va_arg(args, char *);
+        if (logdir == NULL || logdir[0] == '\0') {
+            abs = cwd;
+            cwd = NULL;
+        } else {
+            size_t len = strlen(cwd) + strlen(logdir) + 2;
+            abs        = malloc(len);
+            if (abs) snprintf(abs, len, "%s/%s", cwd, logdir);
+        }
+        free(cwd);
     }
-    path[idx] = '\0';
-
-    va_end(args);
-    return path;
+    if (abs == NULL) {
+        perror("malloc");
+        return NULL;
+    }
+    if (mkdir_p(abs, 0755) != 0) {
+        fprintf(stderr, "error: cannot create log directory %s: %s\n", abs, strerror(errno));
+        free(abs);
+        return NULL;
+    }
+    return abs;
 }
 
-int submit (subp_t p) {
-    char *cwd = get_path();
-    if (cwd == NULL) {
-        perror("submit: get_path");
+int launch_monitor (const char *state_path, const process_info_t *task, int64_t generation,
+                    char *errbuf, size_t errlen) {
+    daemonize_args_t args = {
+        .state_path   = state_path,
+        .id           = task->id,
+        .generation   = generation,
+        .command      = task->command,
+        .workdir      = task->workdir,
+        .stdout_path  = task->stdout_path,
+        .stderr_path  = task->stderr_path,
+        .auto_restart = task->auto_restart,
+    };
+    if (daemonize(&args, errbuf, errlen) == 0) return 0;
+
+    /* If the monitor never claimed the row, record the failure here. A monitor that did claim it
+     * has already recorded its own outcome, so a conflict is expected and harmless. */
+    state_db_t *db = NULL;
+    if (state_open(&db, state_path, STATE_ROLE_CLI) == STATE_OK)
+        state_mark_launch_failed(db, task->id, generation, errbuf);
+    state_close(db);
+    return -1;
+}
+
+int submit (subp_t p, process_id_t *id) {
+    char path[4096], err[512];
+    if (state_default_path(path, sizeof(path), err, sizeof(err)) != STATE_OK) {
+        fprintf(stderr, "error: %s\n", err);
         return -1;
     }
 
-    char absolute_logdir[MAX_PATH_LEN];
-    if (p.logdir == NULL) {
-        /* Case 1: No logdir provided, use CWD. */
-        strncpy(absolute_logdir, cwd, sizeof(absolute_logdir) - 1);
-        absolute_logdir[sizeof(absolute_logdir) - 1] = '\0';
-    } else if (p.logdir[0] == '/') {
-        /* Case 2: Absolute path provided. */
-        strncpy(absolute_logdir, p.logdir, sizeof(absolute_logdir) - 1);
-        absolute_logdir[sizeof(absolute_logdir) - 1] = '\0';
-    } else {
-        /* Case 3: Relative path provided. Prepend CWD. */
-        snprintf(absolute_logdir, sizeof(absolute_logdir), "%s/%s", cwd, p.logdir);
+    char *workdir = p.workdir ? strdup(p.workdir) : getcwd(NULL, 0);
+    char *logdir  = prepare_logdir(p.logdir);
+    if (workdir == NULL || logdir == NULL) {
+        if (workdir == NULL) perror("getcwd");
+        free(workdir);
+        free(logdir);
+        return -1;
     }
-    free(cwd);
 
-    time_t now         = time(NULL);
-    struct tm *tm_info = localtime(&now);
-    char formatted_time[20]; /* yyyy-MM-dd-HH-mm-ss\0 */
-    strftime(formatted_time, sizeof(formatted_time), "%Y-%m-%d-%H-%M-%S", tm_info);
-
-    char *path_out = concat_path(absolute_logdir, "/", formatted_time, "_out", NULL);
-    char *path_err = concat_path(absolute_logdir, "/", formatted_time, "_err", NULL);
-
-    printf("OUT: %s\n", path_out);
-    printf("ERR: %s\n", path_err);
-
-    daemonize_args_t args = {
-        .cmd      = p.cmd,
-        .path_out = path_out,
-        .path_err = path_err,
-        .workdir  = p.workdir,
-        .restart  = p.restart,
+    process_config_t cfg = {
+        .command      = p.cmd,
+        .workdir      = workdir,
+        .logdir       = logdir,
+        .auto_restart = p.restart,
     };
-    pid_t pid = daemonize(&args);
+    process_info_t task;
+    state_db_t *db = NULL;
+    state_rc_t rc  = state_open(&db, path, STATE_ROLE_CLI);
+    if (rc == STATE_OK) rc = state_create(db, &cfg, id);
+    if (rc == STATE_OK) rc = state_get(db, *id, &task);
+    if (rc != STATE_OK) fprintf(stderr, "error: %s\n", state_errmsg(db));
+    state_close(db); /* never fork with an open connection */
+    free(workdir);
+    free(logdir);
+    if (rc != STATE_OK) return -1;
 
-    free(path_out);
-    free(path_err);
+    printf("ID:  %lld\n", (long long)task.id);
+    printf("OUT: %s\n", task.stdout_path);
+    printf("ERR: %s\n", task.stderr_path);
 
-    return pid;
+    int ret = launch_monitor(path, &task, task.generation, err, sizeof(err));
+    if (ret != 0) fprintf(stderr, "error: task %lld failed to start: %s\n", (long long)task.id, err);
+    state_free_process(&task);
+    return ret;
 }
