@@ -1,5 +1,5 @@
-#include "actions/list.h"
 #include "actions/control.h"
+#include "actions/list.h"
 #include "actions/reconcile.h"
 
 #include <stdio.h>
@@ -33,7 +33,7 @@ int list (bool all) {
     if (rc != STATE_OK) return 1;
 
     if (count == 0) {
-        printf(all ? "No tasks.\n" : "No active tasks. Use --all to include finished tasks.\n");
+        printf(all ? "No tasks.\n" : "No active tasks. Use -a/--all to include finished tasks.\n");
         return 0;
     }
     size_t lost = 0;
@@ -54,10 +54,11 @@ int list (bool all) {
     }
     state_free_list(items, count);
     if (lost > 0)
-        fprintf(stderr,
-                "\nwarning: %zu task(s) lost their monitor; their commands may still be running.\n"
-                "Inspect with 'queue list --id <id>', clean up manually, then 'queue delete <id>'.\n",
-                lost);
+        fprintf(
+            stderr,
+            "\nwarning: %zu task(s) lost their monitor; their commands may still be running.\n"
+            "Inspect with 'queue list --id <id>', clean up manually, then 'queue delete <id>'.\n",
+            lost);
     return 0;
 }
 
