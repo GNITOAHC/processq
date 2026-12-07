@@ -107,6 +107,14 @@ id_line=$(submit_id -o logs 'echo one && echo two')
 wait_for 3 "[ \"\$(field $id_line Status)\" = exited ]"
 check "single-argument submit is a shell command line" '[ "$("$Q" logs "$id_line")" = "$(printf "one\ntwo")" ]'
 
+# --- descriptors of the caller are not inherited ----------------------------------------
+# The pipe's write end is passed to submit as fd 9 only. If the monitor or task kept it, `cat`
+# would never see EOF and the pipeline would hang for as long as the task runs.
+( "$Q" submit "sleep 1000" 9>&1 >/dev/null 2>&1 ) | cat >/dev/null &
+pipe_reader=$!
+check "caller's descriptors are not inherited by the task" "wait_for 5 '! kill -0 $pipe_reader 2>/dev/null'"
+kill "$pipe_reader" 2>/dev/null
+
 # --- invalid IDs ---------------------------------------------------------------------------
 check "rejects zero ID" '! "$Q" stop -y 0 2>/dev/null'
 check "rejects negative ID" '! "$Q" stop -y -- -1 2>/dev/null'

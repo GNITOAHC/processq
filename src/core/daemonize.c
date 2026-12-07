@@ -492,6 +492,10 @@ static void install_signals (void) {
 }
 
 static void monitor_main (const daemonize_args_t *a, int ack_fd) {
+    /* Drop descriptors inherited from the caller (pipes, sockets, open files) before anything
+     * else, so they are neither held open by the monitor nor passed to the task. */
+    close_inherited_fds(ack_fd);
+
     monitor_t m;
     memset(&m, 0, sizeof(m));
     m.a            = a;
