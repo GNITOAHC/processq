@@ -339,7 +339,7 @@ static void start_child (monitor_t *m, bool respawn) {
     if (rc != STATE_OK) {
         /* Do not leave a child running that the registry does not know about. */
         terminate_and_reap(m);
-        snprintf(err, sizeof(err), "could not record child: %s", m->last_err);
+        snprintf(err, sizeof(err), "could not record child: %.200s", m->last_err);
         startup_ack(m, false, err);
         if (rc == STATE_CONFLICT) ownership_lost(m);
         finish(m, PS_FAILED, NULL, false, err);
@@ -519,7 +519,7 @@ static void monitor_main (const daemonize_args_t *a, int ack_fd) {
             state_monitor_claim(db, a->id, a->generation, getpid(),
                                 identity_of(getpid(), ident, sizeof(ident))));
     if (rc != STATE_OK) {
-        snprintf(err, sizeof(err), "could not claim task: %s", m.last_err);
+        snprintf(err, sizeof(err), "could not claim task: %.200s", m.last_err);
         startup_ack(&m, false, err);
         exit(EXIT_FAILURE);
     }

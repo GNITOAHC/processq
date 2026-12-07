@@ -4,6 +4,7 @@
 
 #include <errno.h>
 #include <limits.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -15,6 +16,19 @@
 
 static int failures = 0;
 static char tmproot[PATH_MAX];
+
+/* snprintf for test paths: abort instead of silently truncating a path. */
+__attribute__((format(printf, 3, 4))) static void path_fmt (char *buf, size_t len,
+                                                             const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(buf, len, fmt, ap);
+    va_end(ap);
+    if (n < 0 || (size_t)n >= len) {
+        fprintf(stderr, "path too long: %s\n", buf);
+        exit(2);
+    }
+}
 
 #define CHECK(cond)                                                                            \
     do {                                                                                       \
@@ -36,7 +50,7 @@ static char tmproot[PATH_MAX];
 
 static void fresh_dir (const char *name, char *db_path, size_t len) {
     char dir[PATH_MAX];
-    snprintf(dir, sizeof(dir), "%s/%s", tmproot, name);
+    path_fmt(dir, sizeof(dir), "%s/%s", tmproot, name);
     mkdir(dir, 0700);
     setenv("XDG_STATE_HOME", dir, 1);
     char err[256];
@@ -72,7 +86,7 @@ static void test_init_and_permissions (void) {
     struct stat st;
     CHECK(stat(path, &st) == 0 && (st.st_mode & 0777) == 0600);
     char dir[PATH_MAX];
-    snprintf(dir, sizeof(dir), "%s/init/processq", tmproot);
+    path_fmt(dir, sizeof(dir), "%s/init/processq", tmproot);
     CHECK(stat(dir, &st) == 0 && (st.st_mode & 0777) == 0700);
 
     sqlite3 *raw;
@@ -89,8 +103,8 @@ static void test_init_and_permissions (void) {
 
 static void test_permissive_dir_is_tightened (void) {
     char dir[PATH_MAX], path[PATH_MAX], err[256];
-    snprintf(dir, sizeof(dir), "%s/legacy/processq", tmproot);
-    snprintf(path, sizeof(path), "%s/legacy", tmproot);
+    path_fmt(dir, sizeof(dir), "%s/legacy/processq", tmproot);
+    path_fmt(path, sizeof(path), "%s/legacy", tmproot);
     mkdir(path, 0755);
     mkdir(dir, 0755);
     chmod(dir, 0755);
@@ -102,14 +116,14 @@ static void test_permissive_dir_is_tightened (void) {
 
 static void test_relative_xdg_ignored (void) {
     char path[PATH_MAX], err[256], home[PATH_MAX];
-    snprintf(home, sizeof(home), "%s/home", tmproot);
+    path_fmt(home, sizeof(home), "%s/home", tmproot);
     mkdir(home, 0700);
     char *old_home = getenv("HOME") ? strdup(getenv("HOME")) : NULL;
     setenv("HOME", home, 1);
     setenv("XDG_STATE_HOME", "relative/dir", 1);
     CHECK_RC(state_default_path(path, sizeof(path), err, sizeof(err)), STATE_OK);
     char want[PATH_MAX];
-    snprintf(want, sizeof(want), "%s/.local/state/processq/state.db", home);
+    path_fmt(want, sizeof(want), "%s/.local/state/processq/state.db", home);
     CHECK(strcmp(path, want) == 0);
     if (old_home) {
         setenv("HOME", old_home, 1);
@@ -371,7 +385,7 @@ static void test_unsupported_and_corrupt (void) {
 
     fresh_dir("symlink", path, sizeof(path));
     char target[PATH_MAX];
-    snprintf(target, sizeof(target), "%s/elsewhere.db", tmproot);
+    path_fmt(target, sizeof(target), "%s/elsewhere.db", tmproot);
     CHECK(symlink(target, path) == 0);
     db = NULL;
     CHECK_RC(state_open(&db, path, STATE_ROLE_CLI), STATE_ERROR);
