@@ -56,6 +56,8 @@ Options:
 
 ```sh
 queue submit --restart "python train.py"   # prints the new task ID, e.g. 1
+queue submit "make && ./run > out.txt"     # one argument: a shell command line
+queue submit python3 -c "print('hi')"      # several arguments: each passed through unchanged
 queue list                                 # active (and lost) tasks
 queue list --all                           # include stopped / exited / failed tasks
 queue list --id 1                          # details, including exact log paths

@@ -51,6 +51,57 @@ static int single_task_id (argparse_context_t *ctx, const char *s, process_id_t 
     return parse_task_id(s, id);
 }
 
+/* True if `s` can be passed to bash as a word unchanged. */
+static bool shell_safe_word (const char *s) {
+    if (s[0] == '\0') return false;
+    for (; *s; ++s) {
+        if (!isalnum((unsigned char)*s) && strchr("@%+=:,./-_", *s) == NULL) return false;
+    }
+    return true;
+}
+
+/*
+ * Build the shell command to run. A single argument is a shell command line and is used as is
+ * (queue submit "make && ./run"). Several arguments are an argument vector: each one is quoted
+ * where needed so it reaches the program unchanged (queue submit python3 -c "print('hi')").
+ * Returns a malloc'd string, or NULL on allocation failure.
+ */
+static char *build_command (int argc, char **argv) {
+    if (argc == 1) return strdup(argv[0]);
+
+    size_t total = 1;
+    for (int i = 0; i < argc; i++) {
+        /* Worst case: two quotes, plus each ' becomes '\'' (4 chars), plus a separator. */
+        total += strlen(argv[i]) * 4 + 3;
+    }
+    char *cmd = malloc(total);
+    if (cmd == NULL) return NULL;
+
+    char *p = cmd;
+    for (int i = 0; i < argc; i++) {
+        if (i > 0) *p++ = ' ';
+        const char *a = argv[i];
+        if (shell_safe_word(a)) {
+            size_t n = strlen(a);
+            memcpy(p, a, n);
+            p += n;
+            continue;
+        }
+        *p++ = '\'';
+        for (; *a; ++a) {
+            if (*a == '\'') {
+                memcpy(p, "'\\''", 4);
+                p += 4;
+            } else {
+                *p++ = *a;
+            }
+        }
+        *p++ = '\'';
+    }
+    *p = '\0';
+    return cmd;
+}
+
 int handle_submit_command (argparse_context_t *ctx) {
     submit_cfg_t *cfg = config_of(ctx, "submit");
     if (cfg == NULL) return 1;
@@ -60,19 +111,10 @@ int handle_submit_command (argparse_context_t *ctx) {
         return 1;
     }
 
-    /* Join the remaining arguments into one shell command. */
-    size_t total_len = 0;
-    for (int i = 0; i < ctx->argc; i++)
-        total_len += strlen(ctx->argv[i]) + 1;
-    char *command = malloc(total_len);
+    char *command = build_command(ctx->argc, ctx->argv);
     if (!command) {
         perror("malloc");
         return 1;
-    }
-    command[0] = '\0';
-    for (int i = 0; i < ctx->argc; i++) {
-        strcat(command, ctx->argv[i]);
-        if (i < ctx->argc - 1) strcat(command, " ");
     }
 
     printf("%s Executing: %s\n", icon_exe, command);

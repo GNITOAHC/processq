@@ -99,6 +99,14 @@ check "logs shows the last lines" '[ "$("$Q" logs -n 2 "$id_log")" = "$(printf "
 check "logs -n 0 shows everything" '[ "$("$Q" logs -n 0 "$id_log" | wc -l | tr -d " ")" = 5 ]'
 check "logs --err shows stderr" '"$Q" logs --err "$id_log" | grep -q oops'
 
+# --- multi-argument submit keeps each argument intact ------------------------------------
+id_argv=$(submit_id -o logs printf '%s|' "it's" "a b" '$HOME' '' '&&' 'x;y')
+wait_for 3 "[ \"\$(field $id_argv Status)\" = exited ]"
+check "multi-argument submit preserves quoting" "[ \"\$(\"\$Q\" logs \"\$id_argv\")\" = \"it's|a b|\\\$HOME||&&|x;y|\" ]"
+id_line=$(submit_id -o logs 'echo one && echo two')
+wait_for 3 "[ \"\$(field $id_line Status)\" = exited ]"
+check "single-argument submit is a shell command line" '[ "$("$Q" logs "$id_line")" = "$(printf "one\ntwo")" ]'
+
 # --- invalid IDs ---------------------------------------------------------------------------
 check "rejects zero ID" '! "$Q" stop -y 0 2>/dev/null'
 check "rejects negative ID" '! "$Q" stop -y -- -1 2>/dev/null'

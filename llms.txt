@@ -37,6 +37,10 @@ Before upgrading: stop all tasks with the old binary, verify the processes are g
 - `-o, --out DIR` - Directory for the stdout/stderr logs (default: current directory)
 - `-r, --restart` - Restart the command automatically 5 seconds after it exits
 
+A single `<command>` argument is a shell command line run with `bash -c` (pipes, `&&`, redirects
+work: `queue submit "make && ./run > out.txt"`). Several arguments are treated as a program and
+its arguments, each passed through unchanged (`queue submit python3 -c "print('hi')"`).
+
 Prints the task ID and log paths, and returns once the command has been started. Logs are written
 to `DIR/queue-<id>-<timestamp>.out` and `.err`.
 
