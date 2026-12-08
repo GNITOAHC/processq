@@ -73,6 +73,37 @@ jobs:
           chmod +x compile.sh
           ./compile.sh
 
+      - name: Verify Binary
+        shell: bash
+        env:
+          TARGET_OS: ${{ matrix.target_os }}
+          TARGET_ARCH: ${{ matrix.target_arch }}
+        run: |
+          set -euo pipefail
+          file bin/main
+          if [ "$TARGET_OS" = "darwin" ]; then
+            otool -L bin/main | tee linkage.txt
+          else
+            readelf -d bin/main | grep NEEDED | tee linkage.txt
+          fi
+          if grep -qi sqlite linkage.txt; then
+            echo "Error: bin/main links SQLite dynamically" >&2
+            exit 1
+          fi
+          if [ "$TARGET_OS" = "linux" ] && [ "$TARGET_ARCH" = "arm64" ]; then
+            file bin/main | grep -q 'ARM aarch64' || { echo "Error: not an aarch64 binary" >&2; exit 1; }
+          else
+            ./bin/main --version | tee version.txt
+            grep -q "sqlite $(cat third_party/sqlite/VERSION)" version.txt
+          fi
+
+      - name: Run Tests
+        if: matrix.target_arch == 'amd64' || matrix.target_os == 'darwin'
+        shell: bash
+        env:
+          CC: ${{ matrix.cc }}
+        run: ./tests/run.sh
+
       - name: Package Binary
         shell: bash
         run: |

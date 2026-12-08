@@ -13,63 +13,90 @@ Or via Homebrew:
     brew tap gnitoahc/tap
     brew install gnitoahc/tap/queue
 
+## Breaking change (SQLite state)
+
+Task state is stored in SQLite. Task IDs are stable positive integers that are never reused (they
+used to be positions in the list). Legacy PID files in `~/.local/state/processq/` are ignored.
+Before upgrading: stop all tasks with the old binary, verify the processes are gone, then resubmit.
+
 ## Usage
 
-    queue [flags] <command>
+    queue [options] <command>
 
 ### Flags
 
 - `-h, --help` - Show help message
-- `-v, --version` - Show version / enable verbose output
+- `-v, --version` - Show version (including the embedded SQLite version)
 
 ### Commands
 
 **Submit a task:**
 
-    queue submit [OPTIONS] <command>
-    queue sub [OPTIONS] <command>
-    queue s [OPTIONS] <command>
+    queue submit [-o DIR] [-r] <command>      (aliases: sub, s)
 
-Options:
+- `-o, --out DIR` - Directory for the stdout/stderr logs (default: current directory)
+- `-r, --restart` - Restart the command automatically 5 seconds after it exits
 
-- `-h, --help` - Show help message
-- `-o, --out DIR` - Output directory for stdout/stderr logs
-- `-r, --restart` - Restart the process automatically on exit
+A single `<command>` argument is a shell command line run with `bash -c` (pipes, `&&`, redirects
+work: `queue submit "make && ./run > out.txt"`). Several arguments are treated as a program and
+its arguments, each passed through unchanged (`queue submit python3 -c "print('hi')"`).
 
-Runs the command as a background daemon. stdout and stderr are logged to timestamped files (e.g., `Mon_Jan_1_12:00:00_2025_out` and `Mon_Jan_1_12:00:00_2025_err`). By default, logs are written to the current directory unless `-o` is specified.
+Prints the task ID and log paths, and returns once the command has been started. Logs are written
+to `DIR/queue-<id>-<timestamp>.out` and `.err`.
 
-**List running processes:**
+**List tasks:**
 
-    queue list
-    queue ls
-    queue l
+    queue list [--all] [--id ID]              (aliases: ls, l)
 
-Shows all managed background processes with their index, PIDs, and commands.
+Default: active and lost tasks with ID, status, restart count, child PID and command. `--all`
+includes stopped, exited and failed tasks. `--id ID` shows full details (log paths, exit status,
+monitor and child PIDs, last request result).
 
-**Stop a process:**
+**Stop a task:**
 
-    queue stop <index>
-    queue t <index>
-    queue x <index>
+    queue stop [-y] <ID>                      (aliases: t, x)
 
-Stops the process at the given index (from `queue list`).
+Asks the task's monitor to stop it (SIGTERM to the process group, SIGKILL after 5 s) and waits for
+confirmation. Exit status 0 = stopped (or already stopped), 1 = refused/failed, 2 = outcome unknown
+(timed out after 15 s; the request stays pending).
 
-**Restart a process:**
+**Restart a task:**
 
-    queue restart <index>
-    queue r <index>
+    queue restart [-y] [-o DIR] [-r | -n] <ID>   (alias: r)
 
-Options:
+Keeps the same ID. A running task is restarted by its existing monitor; a stopped/exited/failed
+task gets a new monitor. `-o DIR` moves the logs, `-r/--restart` and `-n/--no-restart` change the
+auto-restart policy (otherwise it is unchanged).
 
-- `-h, --help` - Show help message
-- `-o, --out DIR` - Output directory for stdout/stderr logs
-- `-r, --restart` - Restart the process automatically on exit
+**Delete a task record:**
 
-Restarts the process at the given index.
+    queue delete [-y] <ID>                    (alias: rm)
 
-## State Files
+Only for stopped/exited/failed or lost tasks. Log files are kept.
 
-Process state is stored in `~/.local/state/processq/`. Each managed process has a file named by its monitor PID containing the child PID and command.
+**Show logs:**
+
+    queue logs [-e] [-n N] [-f] <ID>
+
+Prints the last N lines (default 20, 0 = all) of the task's stdout log, or its stderr log with
+`-e/--err`. `-f/--follow` keeps printing new output until interrupted.
+
+### Statuses
+
+starting, running, restarting, stopping, stopped, exited, failed, lost. `lost` means the task's
+monitor disappeared: the command may still run, and processq never signals it. Inspect with
+`queue list --id ID`, clean up manually, then `queue delete ID`.
+
+## State
+
+`${XDG_STATE_HOME:-$HOME/.local/state}/processq/state.db` (SQLite, WAL mode, owner-only
+permissions). Each task has an independent monitor process that polls its own row every 500 ms.
+
+## Building
+
+    git submodule update --init --recursive
+    ./compile.sh        # bin/main, SQLite amalgamation compiled in
+    ./tests/run.sh
 
 ## License
 
